@@ -1,4 +1,4 @@
-"""dnd-shared site smoke check v1.3 -- copy unchanged to tools/check_site.py in every toolbox repo.
+"""dnd-shared site smoke check v1.4 -- copy unchanged to tools/check_site.py in every toolbox repo.
 
 CI runs it before every deploy (after any data build), so a broken page or data file never goes live:
     python tools/check_site.py
@@ -30,12 +30,16 @@ def check_page(name, need_meta=True):
     for k, rx in must.items():
         if not re.search(rx, html): errors.append(f"{name}: no {k}")
     if len(re.findall(r"<h1[ >]", html)) != 1: errors.append(f"{name}: needs exactly one <h1>")
+    ds = re.search(r'<html[^>]*\bdata-site="([a-z0-9-]+)"', html)   # STYLE 6m: the site's colour
+    if not ds: errors.append(f"{name}: <html> has no data-site")
+    else: SITES_SEEN.add(ds.group(1))
     for ref in re.findall(r'(?:src|href)="([^"#:?]+)(?:\?[^"]*)?"', html):
         if ref.startswith("//") or ref in ("./", "/"): continue
         rel = re.sub(r"^/[^/]+/", "", ref) if ref.startswith("/") else ref
         if rel.endswith("/") or not rel: continue
         if not (SITE / rel).exists(): errors.append(f"{name}: links missing file {ref}")
 
+SITES_SEEN = set()
 check_page("index.html")
 check_page("changes.html")
 check_page("404.html", need_meta=False)
@@ -43,6 +47,7 @@ for j in SITE.rglob("*.json"):
     try: json.loads(j.read_text(encoding="utf-8"))
     except Exception as e: errors.append(f"{j.relative_to(SITE)}: bad JSON ({e})")
 
+if len(SITES_SEEN) > 1: errors.append(f"pages disagree on data-site: {sorted(SITES_SEEN)}")
 if errors:
     print("check_site FAILED:\n  " + "\n  ".join(errors)); sys.exit(1)
 print("check_site OK")
