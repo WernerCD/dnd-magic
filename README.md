@@ -21,6 +21,7 @@ Plan spell lists for 2014 and 2024 D&D 5e rules: class and subclass spell lists,
 - Motion and charts (toolbox v1.8): `motion.js` (Motion, MIT, vendored), `ui.js` and `chart.js` copied unchanged from the hub. The spell card grid uses `data-reveal` and `data-spot`; notices and the detail dialog use `DndUI.enter`; the list panel draws "Spells by level" and "My ratings" with `DndPlot.bars`.
 - Sheet summary (toolbox v1.9, STYLE 6e): for the character's main linked list, `DndChar.setSheet(id, 'dnd-magic', {v, ed, list, spells: [{n, lvl, t, r, conc, rit, p, always, cls, other, rt}]})` after every list render (`r` dropped, then the highest spells, past 6000 characters).
 - Sources (`site/sources.js`, STYLE 6f): sorted and grouped by `DndSources`; the default selection is the core books of the current spell pool (`F.books` null = default, left out of the URL).
+- **Sources bar** (`site/sources.js` v2.0, STYLE 6n, `#licCtl`): every spell is in one licence class, `std` (SRD text), `facts` (official non-SRD, facts only), `ogl` or `third` (third-party full text), or `private` (the reader's own pack, box shown only once one is loaded). Default `std` + `facts`; state in `?lic=` / `dnd.lic.dnd-magic`. `site/data/lic-ogl.json` and `lic-third.json` are fetched only when ticked (or when a `?spell=ogl-...` link or a saved list needs them); their spells join the class lists they name for both editions, and their books (group 5, Third-party) are added to the default book selection while the class is on. They are kept out of `search.json` and `offline.json`.
 - Imported characters (STYLE 6g): a newer `ch.imp` with spells than `links['dnd-magic'].impAt` shows "Make a list from the spells imported from ..."; names are matched case-insensitively per edition, unmatched ones are listed, and `impAt` is saved either way.
 - The header, footer, theme (`dnd.theme`) and update notice follow the shared toolbox conventions (`WernerCD/dnd`, `STYLE.md`). The change log is `site/changes.html`.
 
@@ -33,6 +34,7 @@ The repo and site are public, so only freely licensed text is reproduced.
 | SRD 5.2 spells (2024 rules) | Same endpoint, `srd-2024` | Full text |
 | Spells from other official books (Xanathar's, Tasha's, Fizban's, the 2024 PHB beyond the SRD...) | Compiled from the community [5etools-src](https://github.com/5etools-mirror-3/5etools-src) dataset | **Facts only**: name, level, school, casting time, range, components (V/S/M flags, no material text), duration, concentration, ritual, damage types, saves, classes, book and page. No rules text |
 | Class tables and subclass spell lists | Same 5etools data | Numbers and spell names only |
+| Third-party spells (opt-in) | Open5e via the private dnd-superset: OGL 1.0a (Deep Magic, Tome of Heroes, Warlock Zine...) and CC BY 4.0 (A5e Adventurer's Guide, Spells That Don't Suck) | Full text, with each book's Section 15 / attribution line under Sources > Credits |
 
 Nothing is taken from D&D Beyond. Partnered ("-alt") products and books not yet released are left out.
 
@@ -47,6 +49,7 @@ Nothing is taken from D&D Beyond. Partnered ("-alt") products and books not yet 
 | `source/open5e-spells.json` | SRD 5.1 and 5.2 spells (CC-BY-4.0) |
 | `data-src/spell-facts.json` | Facts for every official spell |
 | `data-src/classes.json` | Class progressions, subclasses and their spell lists, book names |
+| `data-src/lic-ogl.json`, `data-src/lic-third.json` | Third-party spells with full text (OGL 1.0a / CC BY 4.0) and their credit lines, exported from the private dnd-superset; built into `site/data/lic-*.json` |
 
 ## Run locally
 ```bash

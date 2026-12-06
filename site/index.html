@@ -105,6 +105,7 @@
 
   <div class="layout">
     <section class="browse" id="browse" role="tabpanel" aria-labelledby="tabBrowse">
+      <div id="licCtl"></div>
       <div class="filters spell-filters">
         <input type="search" id="search" placeholder="Search spell names..." aria-label="Search spells">
         <div class="seg seg-sm" role="radiogroup" aria-label="Which spells">
@@ -114,7 +115,7 @@
         <select id="onlyCls" aria-label="Which class list" hidden></select>
         <span id="menus" class="menus"></span>
         <details class="srcpick" id="srcPick">
-          <summary id="srcSum">Sources</summary>
+          <summary id="srcSum">Books</summary>
           <div class="srcpop">
             <input type="search" id="srcQ" placeholder="Find a book..." aria-label="Filter sources">
             <div class="srcbtns"><button type="button" id="srcCore">Core books</button><button type="button" id="srcAll">Select all</button><button type="button" id="srcNone">Clear all</button><button type="button" id="srcShown">Only matches</button></div>
@@ -174,6 +175,7 @@
     <h2>About</h2>
     <p>Choose the rules, class, subclass and level to see that class's spell list, its spell slots and how many cantrips and spells you know or prepare. Spells your subclass always has prepared, or adds to your list, are marked. Add spells to your own lists, rank them, give them a tier and a note, and keep as many lists as you like. Everything stays in your browser.</p>
     <p>Spell text marked <em>SRD 5.1</em> or <em>SRD 5.2</em> comes from the System Reference Documents 5.1 and 5.2 by Wizards of the Coast LLC, available at <a href="https://dnd.wizards.com/resources/systems-reference-document" rel="noopener">dnd.wizards.com</a> and licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" rel="noopener">Creative Commons Attribution 4.0 International License</a>. It was retrieved through the <a href="https://open5e.com" rel="noopener">Open5e</a> API. Spells and subclasses from other books are listed with facts only (level, school, casting time, range, components, duration, classes, book and page); their rules text is in the book named. Those facts, the class tables and the subclass spell lists were compiled from the community <a href="https://github.com/5etools-mirror-3/5etools-src" rel="noopener">5etools</a> dataset. Unofficial fan content; not affiliated with or endorsed by Wizards of the Coast.</p>
+    <p>The <b>Sources</b> bar above the spell list picks which kinds of spell are listed, and each card carries a badge: <b>Standard (SRD)</b>, spells with their SRD text; <b>Official, facts only</b>, spells from the other official books, with facts only; both are on by default. Tick <b>OGL</b> to add third-party spells with their full text under the Open Game License 1.0a (Kobold Press's Deep Magic, Deep Magic Extended, Tome of Heroes, Warlock Zine and Kobold Press Compilation, and Open5e's own), or <b>Third-party (CC BY / ORC)</b> for EN Publishing's A5e Adventurer's Guide and Spells That Don't Suck under CC BY 4.0, all via <a href="https://open5e.com" rel="noopener">Open5e</a>. Third-party spells join the class lists they name, for either rules edition, and their books appear under Third-party in the book picker. The bar's <b>Credits</b> button lists every book with its copyright line and the full Open Game License with its Section 15.</p>
     <p class="muted" id="generated"></p>
     <p><a href="changes.html">See what's changed</a></p>
   </section>

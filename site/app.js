@@ -19,6 +19,12 @@
   var PAGE = 60;
 
   var DATA = null, SP = {}, BYNAME = {};
+  /* licence classes (shared sources.js v2.0, STYLE 6n): std = SRD text, facts = other official books (facts only),
+     ogl / third = third-party spells with full text (fetched only when ticked or needed), private = the reader's pack */
+  var LIC = null, LICDATA = { ogl: null, third: null }, LICBUSY = {};
+  var licOn = ['std', 'facts'];
+  function licHas(k) { return licOn.indexOf(k) >= 0; }
+  function licOf(s) { return s.lic || (s.srd ? 'std' : 'facts'); }
   var F = defaults();
   var LS = { lists: [], cur: null };
   var L = null;          // the current list
@@ -136,11 +142,12 @@
   }
 
   // ------------------------------------------------------------ spell pool
+  function edOK(s) { return L.ed === '2014' ? s.ed === '2014' : (s.ed === '2024' || (s.legacy && F.opt)); }
+  // third-party spells are 5e spells for either rules edition, so they join the pool whatever the edition
   function pool() {
-    return DATA.spells.filter(function (s) {
-      if (L.ed === '2014') return s.ed === '2014';
-      return s.ed === '2024' || (s.legacy && F.opt);
-    });
+    var a = DATA.spells.filter(function (s) { return edOK(s) && licHas(licOf(s)); });
+    ['ogl', 'third'].forEach(function (k) { if (licHas(k) && LICDATA[k]) a = a.concat(LICDATA[k]); });
+    return a;
   }
   function member1(s, X) {
     var v = null, lists = s.lists[L.ed] || {}, names = X.names;
@@ -644,7 +651,7 @@
       bk.forEach(function (k) { if (!DATA.books[k]) bad.push('books=' + k); });
     }
     if (p.get('view') && ['basic', 'stats', 'full'].indexOf(p.get('view')) < 0) bad.push('view=' + p.get('view'));
-    if (p.get('spell') && !SP[p.get('spell')]) bad.push('spell=' + p.get('spell'));
+    if (p.get('spell') && !SP[p.get('spell')] && !/^(ogl|third)-/.test(p.get('spell'))) bad.push('spell=' + p.get('spell'));
     if (bad.length) notice('Ignored ' + (bad.length === 1 ? 'a filter' : bad.length + ' filters') + ' from the link that this page does not know: ' + bad.slice(0, 4).join(', ') + (bad.length > 4 ? ' and ' + (bad.length - 4) + ' more.' : '.'));
     if (p.get('scope') === 'all') F.scope = 'all';
     if (p.get('only')) F.only = p.get('only');
@@ -668,6 +675,8 @@
     if (!F.opt) p.set('opt', '0');
     var open = $('#detail').open && $('#detail').dataset.id;
     if (open) p.set('spell', open);
+    var lic = new URLSearchParams(location.search).get('lic');   // the Sources bar keeps its own ?lic= (sources.js)
+    if (lic != null) p.set('lic', lic);
     var qs = p.toString();
     history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
   }
@@ -813,6 +822,9 @@
     POOL.forEach(function (sp) { if (!seen[sp.src]) { seen[sp.src] = 1; POOL_SRC.push(sp.src); } });
     POOL_SRC = window.DndSources ? DndSources.sort(POOL_SRC) : POOL_SRC.sort();
     DEF_BOOKS = window.DndSources ? DndSources.defaults(POOL_SRC) : POOL_SRC.slice();
+    // a ticked third-party class brings its books with it (group 5, "Third-party"), on by default
+    POOL_SRC.forEach(function (k) { if (window.DndSources && DndSources.info(k).group === 5 && DEF_BOOKS.indexOf(k) < 0) DEF_BOOKS.push(k); });
+    if (LIC && countEd !== L.ed + F.opt) { countEd = L.ed + F.opt; LIC.counts(licCounts()); }
   }
   // the books in use: the reader's own choice, else the core books (never "all" by default)
   function effBooks() { return F.books || DEF_BOOKS; }
@@ -942,7 +954,7 @@
     });
     $('#srcList').innerHTML = html;
     var sel = codes.filter(function (k) { return eff.indexOf(k) >= 0; }).length, isDef = !F.books || sameBooks(F.books, DEF_BOOKS);
-    $('#srcSum').textContent = isDef ? 'Sources: core' : sel === codes.length ? 'Sources: all' : 'Sources (' + sel + '/' + codes.length + ')';
+    $('#srcSum').textContent = isDef ? 'Books: core' : sel === codes.length ? 'Books: all' : 'Books (' + sel + '/' + codes.length + ')';
     $('#srcPick').classList.toggle('filtered', !isDef);
   }
 
@@ -994,10 +1006,10 @@
   function card(r) {
     var s = r.s, m = r.m, on = has(s.id);
     var tooHigh = s.lvl > learnMax(m) && s.lvl > 0;
-    var h = '<article class="card' + (tooHigh ? ' locked' : '') + (m.on ? '' : ' off-list') + '" data-spot data-id="' + s.id + '" style="--h:' + SCH_HUE[s.school] + '">';
+    var h = '<article class="card' + (tooHigh ? ' locked' : '') + (m.on ? '' : ' off-list') + '" data-spot data-id="' + s.id + '" style="--h:' + (SCH_HUE[s.school] || 95) + '">';
     h += '<div class="card-top"><h3><button type="button" class="linkish nm" data-open="' + s.id + '">' + esc(s.name) + '</button></h3><span class="cr" title="' + lvName(s.lvl) + '">' + lvShort(s.lvl) + '</span></div>';
     h += '<div class="meta">' + esc(lineFor(s)) + (F.view === 'basic' ? ' &middot; ' + esc(s.time) : '') + '</div>';
-    h += '<div class="pills">' + (rating(s.id) ? '<span class="tag t-rate" title="My rating: ' + rating(s.id) + ' of 5">' + rating(s.id) + ' \u2605</span>' : '') + tagsFor(s, m) + srcTag(s) + (m.on || F.scope !== 'all' ? '' : '<span class="tag t-off" title="Not on your class list">Not on your list</span>') + '</div>';
+    h += '<div class="pills">' + (rating(s.id) ? '<span class="tag t-rate" title="My rating: ' + rating(s.id) + ' of 5">' + rating(s.id) + ' \u2605</span>' : '') + tagsFor(s, m) + srcTag(s) + ' ' + DndSources.badge(licOf(s)) + (m.on || F.scope !== 'all' ? '' : '<span class="tag t-off" title="Not on your class list">Not on your list</span>') + '</div>';
     if (F.view !== 'basic') {
       h += '<dl class="facts cfacts">' + factsHtml(s).map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl>';
     }
@@ -1266,7 +1278,7 @@
     var m = membership(s), on = has(id), it = item(id);
     var twins = (BYNAME[norm(s.name)] || []).filter(function (x) { return x.id !== id; });
     var h = '<div class="sb-head"><h2 id="dTitle">' + esc(s.name) + '</h2></div>';
-    h += '<p class="sb-sub">' + esc(lineFor(s)) + (s.ritual ? ' (ritual)' : '') + ' ' + srcTag(s) + '</p>';
+    h += '<p class="sb-sub">' + esc(lineFor(s)) + (s.ritual ? ' (ritual)' : '') + ' ' + srcTag(s) + ' ' + DndSources.badge(licOf(s)) + '</p>';
     if (twins.length) h += '<div class="ed-tabs" role="group" aria-label="Other versions">' + [s].concat(twins).map(function (x) {
       return '<button type="button" data-open="' + x.id + '" aria-selected="' + (x.id === id) + '">' + esc(DATA.books[x.src].short) + '</button>';
     }).join('') + '</div>';
@@ -1281,9 +1293,9 @@
       h += '<div class="itext" data-dice data-links data-ed="' + s.ed + '" data-roll-ctx="' + esc(s.name) + '">' + blocksHtml(s.text);
       if (s.higher) h += '<p><b><i>' + (s.lvl ? (s.ed === '2024' ? 'Using a Higher-Level Spell Slot.' : 'At Higher Levels.') : 'Cantrip Upgrade.') + '</i></b> ' + blocksHtml(s.higher).replace(/^<p>|<\/p>$/g, '') + '</p>';
       if (s.mat) h += '<p class="small">Material component: ' + s.mat + '</p>';
-      h += '</div><p class="small muted">Text from the System Reference Document ' + s.srd + ' by Wizards of the Coast LLC, licensed under CC BY 4.0.</p>';
+      h += '</div><p class="small muted">' + (s.lic ? esc(licCredit(s)) : 'Text from the System Reference Document ' + s.srd + ' by Wizards of the Coast LLC, licensed under CC BY 4.0.') + '</p>';
     } else {
-      h += '<p class="wsnote">This spell is not in the free System Reference Document, so only its facts are listed. Its rules text is in <b>' + esc(DATA.books[s.src].name) + '</b>' + (s.page ? ', page ' + s.page : '') + '.</p>';
+      h += '<p class="wsnote">This spell is not in the free System Reference Document, so only its facts are listed. Its rules text is in <b>' + esc(DATA.books[s.src].name) + '</b>' + (s.page ? ', page ' + s.page : '') + '.</p>' + packBlock(s);
     }
     h += '<div class="mynotes">';
     h += '<div class="drate"><span class="ctl-label" id="dRateL">My rating</span>' + starsHtml(id, s.name) + '<span class="small muted">' + (rating(id) ? 'Saved with "' + esc(L.name) + '"' : 'Not rated') + '</span></div>';
@@ -1295,6 +1307,50 @@
     $('#dBody').innerHTML = h;
     if (!dlg.open) { dlg.showModal(); if (window.DndUI) DndUI.enter(dlg); }
     writeUrl();
+  }
+
+  function licCredit(s) {
+    var b = DATA.books[s.src].name + (s.page ? ' p.' + s.page : '');
+    return s.lic === 'ogl' ? 'From ' + b + ': Open Game Content under the Open Game License 1.0a, via Open5e. Sources > Credits has the licence and Section 15.'
+      : 'From ' + b + ', CC BY 4.0, via Open5e. Sources > Credits has the attribution.';
+  }
+  // a facts-only spell with Private ticked: the reader's own pack text, marked private (never from the site)
+  function packBlock(s) {
+    if (!licHas('private')) return '';
+    var t = DndSources.pack.text('spell', s.name, s.src);
+    if (!t) return '<p class="small muted">Your private pack has no text for this spell.</p>';
+    return '<div class="lic-text-private" data-dice data-links><p class="small">' + DndSources.badge('private') + ' From your private pack (this browser only)</p>' +
+      t.split(/\n+/).map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') + '</div>';
+  }
+
+  // ------------------------------------------------------------ licence classes
+  var countEd = null, pendingSpell = null;
+  function licCounts() {
+    var n = { std: 0, facts: 0 };
+    DATA.spells.forEach(function (s) { if (edOK(s)) n[licOf(s)]++; });
+    n.ogl = (DATA.lic.ogl || {}).count || 0; n.third = (DATA.lic.third || {}).count || 0;
+    return n;
+  }
+  // a deep link, or a saved list, may hold third-party spells: load their class (without ticking it) so they resolve
+  function licNeeded(k) {
+    if (pendingSpell && pendingSpell.indexOf(k + '-') === 0) return true;
+    var re = new RegExp('^' + k + '-');
+    return LS.lists.some(function (x) {
+      return x.items.some(function (it) { return re.test(it.id); }) || Object.keys(x.rt || {}).some(function (id) { return re.test(id); });
+    });
+  }
+  function licLoad() {
+    ['ogl', 'third'].forEach(function (k) {
+      if (!(licHas(k) || licNeeded(k)) || LICDATA[k] || LICBUSY[k] || !(DATA.lic[k] || {}).count) return;
+      LICBUSY[k] = 1;
+      $('#count').textContent = 'Loading ' + DndSources.LIC[k].label + ' spells...';
+      DndSources.load('data/lic-' + k + '.json?v=dev').then(function (d) {
+        LICDATA[k] = d.spells;
+        d.spells.forEach(function (s) { SP[s.id] = s; });
+        refreshCards();
+        if (pendingSpell && SP[pendingSpell]) { var id = pendingSpell; pendingSpell = null; openSpell(id); }
+      }).catch(function (e) { LICBUSY[k] = 0; $('#count').textContent = 'Could not load ' + DndSources.LIC[k].label + ' (' + e.message + ')'; });
+    });
   }
 
   // set a rating from a star button and keep the focus on the same star group
@@ -1627,10 +1683,33 @@
       saveLists();
       DC.onChange(onChars);
     }
-    $('#generated').textContent = 'Data built ' + d.generated + ': ' + d.spells.length + ' spells, ' + d.spells.filter(function (s) { return s.text; }).length + ' with SRD text.';
+    d.lic = d.lic || {};
+    var lc = function (k) { return (d.lic[k] && d.lic[k].count) || 0; };
+    ['ogl', 'third'].forEach(function (k) { var b = (d.lic[k] || {}).books || {}; Object.keys(b).forEach(function (c) { if (!d.books[c]) d.books[c] = b[c]; }); });
+    $('#generated').textContent = 'Data built ' + d.generated + ': ' + d.spells.length + ' spells, ' + d.spells.filter(function (s) { return s.text; }).length + ' with SRD text; ' + lc('ogl') + ' OGL and ' + lc('third') + ' CC BY third-party spells with full text.';
+    LIC = DndSources.control({
+      el: $('#licCtl'), site: REPO, def: ['std', 'facts'], counts: licCounts(),
+      credits: { std: 'Spell text from the System Reference Documents 5.1 and 5.2 by Wizards of the Coast LLC, licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" rel="noopener">Creative Commons Attribution 4.0 International License</a>, via <a href="https://open5e.com" rel="noopener">Open5e</a>.',
+        facts: 'Facts only (level, school, casting time, range, components, duration, classes, book and page) compiled from the community <a href="https://github.com/5etools-mirror-3/5etools-src" rel="noopener">5etools</a> dataset; read each spell\'s rules text in the book named.',
+        ogl: (d.lic.ogl || {}).credits || [], third: (d.lic.third || {}).credits || [] },
+      onChange: function (on) {
+        var was = licOn;
+        licOn = on;
+        // a reader's own book choice gains the books of a third-party class they just ticked
+        if (F.books) ['ogl', 'third'].forEach(function (k) {
+          if (on.indexOf(k) >= 0 && was.indexOf(k) < 0) Object.keys((DATA.lic[k] || {}).books || {}).forEach(function (c) { if (F.books.indexOf(c) < 0) F.books.push(c); });
+        });
+        shown = PAGE; licLoad(); refreshCards();
+        if ($('#detail').open) openSpell($('#detail').dataset.id);
+      }
+    });
+    licOn = LIC.on();
+    countEd = L.ed + F.opt;
+    if (spell && !SP[spell]) pendingSpell = spell;
     buildMenus();
     bind();
     renderAll();
+    licLoad();
     if (spell && SP[spell]) openSpell(spell);
   }).catch(function (e) {
     $('#list').innerHTML = '<p class="empty">The spell data could not be loaded (' + esc(e.message) + '). Try reloading the page.</p>';

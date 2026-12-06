@@ -26,7 +26,7 @@ def run(page, base, check):
     check(page.locator("#slots .slot").count() == 9, "[spells] spell slot row shows 9 levels")
 
     # Sources default to the core books only (STYLE 6f)
-    check(page.inner_text("#srcSum").strip() == "Sources: core", "[spells] Sources picker defaults to core books")
+    check(page.inner_text("#srcSum").strip() == "Books: core", "[spells] Books picker defaults to core books")
     ticked = page.evaluate("[...document.querySelectorAll('#srcList input:checked')].map(i => i.dataset.src)")
     check(ticked == ["XPHB"], f"[spells] only the 2024 Player's Handbook is ticked by default (got {ticked})")
 
@@ -89,3 +89,81 @@ def run(page, base, check):
         check(page.locator("#groups li.row[data-id='xphb.bless']").count() == 1, "[spells] the shared list has Bless")
         check(page.locator("#groups [data-rate='xphb.bless'][aria-checked='true']").count() == 1, "[spells] the shared list keeps the rating")
     page.evaluate("['dm.lists','dm.char','dnd.characters'].forEach(k => localStorage.removeItem(k))")
+
+    # Sources bar (shared sources.js v2.0, STYLE 6n): std + facts on by default; OGL and CC BY third-party opt in
+    def count():
+        return int(page.inner_text("#count").split()[0])
+
+    def wait_count(n):
+        page.wait_for_function(f"/^{n} spell/.test(document.querySelector('#count').textContent)", timeout=15000)
+
+    page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.')).forEach(k => localStorage.removeItem(k))")
+    lic_reqs = []
+    page.on("request", lambda r: lic_reqs.append(r.url) if "/data/lic-" in r.url else None)
+    fresh()
+    boxes = page.locator("#licCtl input[data-lic]").evaluate_all("l => l.map(i => [i.dataset.lic, i.checked])")
+    check(dict(boxes) == {"std": True, "facts": True, "ogl": False, "third": False}, f"[spells] Sources bar: Standard and facts on, OGL/third-party off by default ({boxes})")
+    bar = page.inner_text("#licCtl")
+    check(page.locator("#licCtl .lic-n").count() == 4 and "746" in bar and "551" in bar, f"[spells] each source class shows its count ({bar!r})")
+    n_cards = page.locator("#list .card").count()
+    check(page.locator("#list .card .lic-badge.lic-std, #list .card .lic-badge.lic-facts").count() == n_cards and page.locator("#list .card .lic-badge.lic-facts").count() > 0,
+          f"[spells] default list: every card has an SRD or facts badge ({n_cards})")
+    page.wait_for_timeout(200)
+    check(not lic_reqs, "[spells] the OGL and CC BY files are not fetched until ticked")
+    fresh("?scope=all")
+    n0 = count()
+    page.locator("#licCtl input[data-lic=ogl]").check()
+    wait_count(n0 + 746)
+    check(any("lic-ogl" in u for u in lic_reqs) and "lic=std.facts.ogl" in page.url and page.locator("#list .card .lic-badge.lic-ogl").count() > 0,
+          f"[spells] ticking OGL loads it and adds 746 spells with an OGL badge ({n0} -> {count()})")
+    page.locator("#licCtl input[data-lic=std]").uncheck()
+    page.locator("#licCtl input[data-lic=facts]").uncheck()
+    wait_count(746)
+    check(page.locator("#list .card .lic-badge.lic-std, #list .card .lic-badge.lic-facts").count() == 0, "[spells] unticking Standard and facts leaves only the OGL spells")
+    page.locator("#licCtl input[data-lic=ogl]").uncheck()
+    page.locator("#licCtl input[data-lic=third]").check()
+    wait_count(551)
+    check(page.locator("#list .card .lic-badge.lic-third").count() == page.locator("#list .card").count(), "[spells] Third-party (CC BY / ORC) alone lists its 551 spells, each with its badge")
+    # third-party spells join the class lists they name, and their books show under Third-party in the book picker
+    fresh("?lic=std.facts.ogl")
+    page.wait_for_function("document.querySelectorAll('#list .card .lic-badge.lic-ogl').length > 0", timeout=15000)
+    search("Abhorrent Apparition")
+    check(card("Abhorrent Apparition").locator(".lic-badge.lic-ogl").count() == 1, "[spells] an OGL Wizard spell is on the Wizard class list")
+    search("")
+    page.click("#srcSum")
+    src = page.inner_text("#srcList")
+    deep = page.locator("#srcList input[data-src='o5e-deepm']")
+    check("third-party" in src.lower() and deep.count() == 1 and deep.is_checked(), "[spells] the book picker lists Deep Magic under Third-party, ticked")
+    page.keyboard.press("Escape")
+    # an OGL spell's detail: full text and its OGL credit; a deep link loads the class without ticking it
+    page.goto(base + "?spell=ogl-abhorrent-apparition-deepm", wait_until="load")
+    page.wait_for_selector("#detail[open]", timeout=15000)
+    body = page.inner_text("#dBody")
+    check("terrifying visage" in body and "Open Game License" in body and "Section 15" in body and page.locator("#dBody .lic-badge.lic-ogl").count() == 1,
+          "[spells] a deep link to an OGL spell loads it and shows its full text with its OGL credit")
+    check(page.locator("#notice").is_hidden(), "[spells] the OGL deep link is not reported as unknown")
+    page.click("#closeDlg")
+    # Credits: Section 15 lines, the CC BY attribution and the full OGL
+    page.locator("#licCtl [data-lic-credits]").click()
+    page.wait_for_selector("dialog.lic-dlg[open]", timeout=3000)
+    dlg = page.inner_text("dialog.lic-dlg")
+    check("Tome of Heroes. Copyright 2022, Open Design" in dlg and "A5E System Reference Document" in dlg, "[spells] Credits lists each book's Section 15 / CC BY line")
+    page.locator("dialog.lic-dlg summary").first.click()
+    pre = page.inner_text("dialog.lic-dlg pre")
+    check("OPEN GAME LICENSE" in pre.upper() and "15. COPYRIGHT NOTICE" in pre, "[spells] Credits carries the full OGL 1.0a with Section 15")
+    check(page.locator("#licCtl input[data-lic=private]").count() == 0, "[spells] no Private full text box without a loaded pack")
+    # a private pack (a tiny test file): the box appears, and a facts spell shows the pack text, marked private
+    import json, tempfile, os
+    fake = os.path.join(tempfile.mkdtemp(), "test-pack.json")
+    with open(fake, "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "kind": "dnd-private-pack", "built": "test", "texts": {"spell": {"arcanegate|XPHB": "TEST PACK TEXT for Arcane Gate."}}}, f)
+    page.locator("dialog.lic-dlg input[data-lic-file]").set_input_files(fake)
+    page.wait_for_function("document.querySelector('#licCtl input[data-lic=private]')", timeout=5000)
+    page.locator("dialog.lic-dlg [data-lic-close]").click()
+    check(not page.locator("#licCtl input[data-lic=private]").is_checked(), "[spells] a loaded pack adds the Private full text box, unticked")
+    page.goto(base + "?lic=std.facts.private&spell=xphb.arcane-gate", wait_until="load")
+    page.wait_for_selector("#detail[open]", timeout=15000)
+    page.wait_for_function("document.querySelector('#dBody .lic-text-private')", timeout=5000)
+    check("TEST PACK TEXT" in page.inner_text("#dBody .lic-text-private"), "[spells] with Private ticked, a facts spell shows the pack text, marked private")
+    page.click("#closeDlg")
+    page.evaluate("indexedDB.deleteDatabase('dnd-pack'); Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.')).forEach(k => localStorage.removeItem(k))")

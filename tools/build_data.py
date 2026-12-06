@@ -5,6 +5,15 @@
 - data-src/spell-facts.json : facts for every official spell (from 5etools, no text)
 - data-src/classes.json     : class progressions and subclass spell lists (facts)
 - source/open5e-spells.json : SRD 5.1 / 5.2 spell text (CC-BY-4.0), matched by name
+- data-src/lic-ogl.json     : third-party spells under the OGL 1.0a (Deep Magic, Tome of Heroes...) and
+- data-src/lic-third.json     under CC BY 4.0 (A5e Adventurer's Guide, Spells That Don't Suck): FULL text, exported by
+                              the private dnd-superset (tools/export_site.py lic) with their Section 15 / attribution
+                              lines. Each becomes site/data/lic-<class>.json, fetched only when a reader ticks that
+                              class in the Sources bar (sources.js v2.0, STYLE 6n). Never in search.json or offline.json.
+
+Output: site/data/spells.json {"generated", "books", "classes", "spells",
+        "lic": {"ogl"|"third": {"count", "credits": [{name, line}], "books": {code: book}}}}
+        and site/data/lic-<class>.json {"generated", "class", "spells": [...]} (5e spells for either rules edition).
 """
 import datetime
 import json
@@ -106,6 +115,108 @@ def blocks(text):
                 b["li"][-1] = last[:m.start()].strip()
                 fixed.append({"p": last[m.start():].strip()})
     return fixed
+
+
+# third-party books (group 5 in sources.js): short labels and fixed hues for the source tags
+LIC_SHORT = {"o5e-deepm": "Deep Magic", "o5e-deepmx": "Deep Magic Ext.", "o5e-toh": "Tome of Heroes", "o5e-wz": "Warlock Zine",
+             "o5e-kp": "Kobold Press", "o5e-open5e": "Open5e", "o5e-a5e-ag": "A5e Adv. Guide",
+             "o5e-spells-that-dont-suck": "Spells That Don't Suck", "o5e-vom": "Vault of Magic"}
+LIC_HUES = {"o5e-deepm": 160, "o5e-deepmx": 120, "o5e-toh": 25, "o5e-wz": 290, "o5e-kp": 5, "o5e-open5e": 215,
+            "o5e-a5e-ag": 50, "o5e-spells-that-dont-suck": 330, "o5e-vom": 270}
+LIC_WANT = {"ogl": "OGL-1.0a", "third": "CC-BY-4.0"}
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+
+def lic_plain(t):
+    """Superset text -> plain Markdown for blocks(): <br> becomes a line break, any other tag is dropped."""
+    t = re.sub(r"<br\s*/?>", "\n", t or "")
+    return re.sub(r"<[^>]+>", "", t).strip()
+
+
+def lic_time(r):
+    ct = (r.get("casting_time") or "").strip()
+    m = re.fullmatch(r"(\d*)\s*(minute|hour)s?", ct)
+    if ct == "action":
+        return "1 action", "action"
+    if ct == "bonus-action":
+        return "1 bonus action", "bonus"
+    if ct == "reaction":
+        trig = (r.get("reaction_trigger") or "").strip().rstrip(".")
+        return "1 reaction" + (", " + trig if trig else ""), "reaction"
+    if m:
+        n = int(m.group(1) or 1)
+        return f"{n} {m.group(2)}{'s' if n != 1 else ''}", "long"
+    if ct in ("round", "turn"):
+        return "1 " + ct, "long"
+    return ct.replace("-", " ") or "Special", "long"
+
+
+def lic_spell(r, cls, known):
+    """A superset spell (lic-<class>.json) -> this site's spell shape, with its full OGL / CC BY text."""
+    time, tcat = lic_time(r)
+    rng = (r.get("range") or "").strip()
+    dur = (r.get("duration") or "").strip()
+    dur = dur[:1].upper() + dur[1:]
+    if r.get("concentration"):
+        dur = "Concentration, up to " + dur[:1].lower() + dur[1:]
+    names = [c for c in (r.get("classes") or []) if c in known]
+    rec = {"id": f"{cls}-{slug(r['name'])}-{slug(r['source'].replace('o5e-', ''))}", "name": r["name"].strip(),
+           "src": r["source"], "page": r.get("page"), "ed": "2014", "lic": cls, "lvl": int(r["level"]),
+           "school": r.get("school") or "", "time": time, "tcat": tcat, "range": rng[:1].upper() + rng[1:],
+           "comp": r.get("components") or "", "dur": dur,
+           "dmg": sorted({d.lower() for d in (r.get("damage_types") or [])}),
+           "save": [r["saving_throw"].capitalize()] if r.get("saving_throw") else [],
+           "srd": None, "lists": {ed: {c: 1 for c in names} for ed in ("2014", "2024")} if names else {}}
+    if r.get("attack_roll"):
+        rec["atk"] = "Melee" if re.match(r"(touch|self)", rng.lower()) else "Ranged"
+    try:
+        if float(r.get("material_cost") or 0) > 0:
+            rec["mcost"] = True
+    except ValueError:
+        pass
+    if r.get("concentration"):
+        rec["conc"] = True
+    if r.get("ritual"):
+        rec["ritual"] = True
+    rec["text"] = blocks(lic_plain(r.get("text")))
+    if r.get("higher_level"):
+        rec["higher"] = blocks(lic_plain(r["higher_level"]))
+    if r.get("material"):
+        rec["mat"] = inline(lic_plain(r["material"]) + (" (consumed)" if r.get("material_consumed") else ""))
+    return {k: v for k, v in rec.items() if k == "srd" or v not in (None, [], "")}
+
+
+def load_lic(cls, known):
+    """data-src/lic-<cls>.json -> (spells, summary for spells.json). Refuses a wrong licence or anything scraped."""
+    p = ROOT / "data-src" / f"lic-{cls}.json"
+    if not p.exists():
+        return [], {"count": 0, "credits": [], "books": {}}
+    doc = json.loads(p.read_text(encoding="utf-8"))
+    want = LIC_WANT[cls]
+    assert doc.get("class") == cls and doc.get("license") == want, f"{p.name}: must be class {cls}, licence {want}"
+    rows, books, seen = [], {}, set()
+    for r in doc["records"].get("spell", []):
+        assert r.get("license") == want, f"{r['name']}: licence {r.get('license')} in {p.name}"
+        assert not r.get("scraped") and r.get("source_dataset") != "dnd-data", f"{r['name']}: scraped record refused"
+        assert 0 <= int(r["level"]) <= 9, f"{r['name']}: level {r['level']}"
+        s = lic_spell(r, cls, known)
+        base, i = s["id"], 2
+        while s["id"] in seen:
+            s["id"] = f"{base}-{i}"
+            i += 1
+        seen.add(s["id"])
+        code = r["source"]
+        if code not in books:
+            books[code] = {"name": r.get("source_name") or code, "short": LIC_SHORT.get(code, r.get("source_name") or code),
+                           "pub": "", "h": LIC_HUES.get(code, (len(books) * 53 + 15) % 360), "core": False}
+        rows.append(s)
+    rows.sort(key=lambda s: (s["lvl"], s["name"], s["src"]))
+    summary = {"count": len(rows), "credits": [{"name": c["name"], "line": c["line"]} for c in doc.get("credits", [])],
+               "books": books}
+    return rows, summary
 
 
 def write_search(spells):
@@ -212,11 +323,26 @@ def main():
                         keep.append(sp)
                     opt["spells"] = keep
 
+    # third-party classes: their own files, loaded by the page only when ticked; counts and credits go in spells.json
+    known = {c["name"] for cls in classes.values() for c in cls}
+    lic = {}
+    for cls in ("ogl", "third"):
+        rows, lic[cls] = load_lic(cls, known)
+        clash = {r["id"] for r in rows} & {s["id"] for s in spells}
+        assert not clash, f"lic-{cls} ids clash with official ids: {sorted(clash)[:5]}"
+        lp = ROOT / "site" / "data" / f"lic-{cls}.json"
+        lp.write_text(json.dumps({"generated": datetime.date.today().isoformat(), "class": cls, "spells": rows},
+                                 ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        on = sum(1 for r in rows if r["lists"])
+        print(f"{cls}: {len(rows)} spells ({on} on a class list), {len(lic[cls]['books'])} books -> {lp} "
+              f"({lp.stat().st_size // 1024} KB)")
+
     out = {
         "generated": datetime.date.today().isoformat(),
         "books": books,
         "classes": classes,
         "spells": spells,
+        "lic": lic,
     }
     p = ROOT / "site" / "data" / "spells.json"
     p.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
