@@ -104,7 +104,7 @@ def run(page, base, check):
     boxes = page.locator("#licCtl input[data-lic]").evaluate_all("l => l.map(i => [i.dataset.lic, i.checked])")
     check(dict(boxes) == {"std": True, "facts": True, "ogl": False, "third": False}, f"[spells] Sources bar: Standard and facts on, OGL/third-party off by default ({boxes})")
     bar = page.inner_text("#licCtl")
-    check(page.locator("#licCtl .lic-n").count() == 4 and "746" in bar and "551" in bar, f"[spells] each source class shows its count ({bar!r})")
+    check(page.locator("#licCtl .lic-n").count() == 4 and "746" in bar and "1,035" in bar, f"[spells] each source class shows its count ({bar!r})")
     n_cards = page.locator("#list .card").count()
     check(page.locator("#list .card .lic-badge.lic-std, #list .card .lic-badge.lic-facts").count() == n_cards and page.locator("#list .card .lic-badge.lic-facts").count() > 0,
           f"[spells] default list: every card has an SRD or facts badge ({n_cards})")
@@ -122,8 +122,8 @@ def run(page, base, check):
     check(page.locator("#list .card .lic-badge.lic-std, #list .card .lic-badge.lic-facts").count() == 0, "[spells] unticking Standard and facts leaves only the OGL spells")
     page.locator("#licCtl input[data-lic=ogl]").uncheck()
     page.locator("#licCtl input[data-lic=third]").check()
-    wait_count(551)
-    check(page.locator("#list .card .lic-badge.lic-third").count() == page.locator("#list .card").count(), "[spells] Third-party (CC BY / ORC) alone lists its 551 spells, each with its badge")
+    wait_count(1035)
+    check(page.locator("#list .card .lic-badge.lic-third").count() == page.locator("#list .card").count(), "[spells] Third-party (CC BY / ORC) alone lists its 1,035 spells, each with its badge")
     # third-party spells join the class lists they name, and their books show under Third-party in the book picker
     fresh("?lic=std.facts.ogl")
     page.wait_for_function("document.querySelectorAll('#list .card .lic-badge.lic-ogl').length > 0", timeout=15000)
